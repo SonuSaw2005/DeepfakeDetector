@@ -15,7 +15,7 @@ model.classifier = torch.nn.Sequential(
     torch.nn.Dropout(0.4),
     torch.nn.Linear(num_features, 2)
 )
-model.load_state_dict(torch.load("models/best_model.pt", map_location=device))
+model.load_state_dict(torch.load("models/best_model-v3.pt", map_location=device))
 model = model.to(device)
 model.eval()
 
@@ -43,24 +43,39 @@ def extract_frames(video_path, num_frames=10):
     cap.release()
     return frames
 
+try:
+    from inference.reliability_utils import predict_reliable, get_threat_zone
+except ModuleNotFoundError:
+    from reliability_utils import predict_reliable, get_threat_zone
+
 # 🔍 Predict
 def predict_video(video_path):
     frames = extract_frames(video_path)
+    if not frames:
+        return None, None, None
     all_probs = []
-    with torch.no_grad():
-        for frame in frames:
-            input_tensor = transform(frame).unsqueeze(0).to(device)
-            out = model(input_tensor)
-            prob = torch.softmax(out, dim=1)
-            all_probs.append(prob.cpu())
+    for frame in frames:
+        prob = predict_reliable(model, transform, frame, device=device)
+        all_probs.append(prob)
     avg_prob = torch.mean(torch.stack(all_probs), dim=0)
-    predicted = torch.argmax(avg_prob).item()
-    return predicted, avg_prob.numpy()
+    fake_prob = avg_prob[1].item()
+    label, info, emoji = get_threat_zone(fake_prob)
+    return label, info, avg_prob.numpy()
 
 # 🚀 Run on folder
 video_folder = "videos_to_predict"
-for vid in os.listdir(video_folder):
-    if vid.endswith(".mp4"):
+if not os.path.exists(video_folder):
+    os.makedirs(video_folder, exist_ok=True)
+    print(f"[Folder Created] Created folder '{video_folder}'. Please place some videos in it for inference.")
+else:
+    files = os.listdir(video_folder)
+    videos = [f for f in files if f.lower().endswith((".mp4", ".mov"))]
+    if not videos:
+        print(f"[Folder Empty] Folder '{video_folder}' contains no MP4 or MOV videos.")
+    for vid in videos:
         path = os.path.join(video_folder, vid)
-        label, prob = predict_video(path)
-        print(f"{vid}: {'FAKE' if label == 1 else 'REAL'} | Real: {prob[0]:.3f}, Fake: {prob[1]:.3f}")
+        label, info, prob = predict_video(path)
+        if label is None:
+            print(f"{vid}: [Error] Error reading video or extracting frames")
+        else:
+            print(f"{vid}: {label} | Details: {info} | Raw Probs -> Real: {prob[0]:.3f}, Fake: {prob[1]:.3f}")

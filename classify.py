@@ -5,7 +5,7 @@ from PIL import Image
 import argparse
 
 # Load your trained model
-def load_model(model_path="models/best_model.pt"):
+def load_model(model_path="models/best_model-v3.pt"):
     weights = EfficientNet_B0_Weights.IMAGENET1K_V1
     model = efficientnet_b0(weights=weights)
     in_features = model.classifier[1].in_features
@@ -17,6 +17,8 @@ def load_model(model_path="models/best_model.pt"):
     model.eval()
     return model
 
+from inference.reliability_utils import predict_reliable, get_threat_zone
+
 # Preprocess and classify image
 def predict_image(image_path, model):
     transform = transforms.Compose([
@@ -26,16 +28,14 @@ def predict_image(image_path, model):
                              [0.229, 0.224, 0.225])
     ])
     image = Image.open(image_path).convert("RGB")
-    input_tensor = transform(image).unsqueeze(0)
 
-    with torch.no_grad():
-        output = model(input_tensor)
-        probs = torch.softmax(output, dim=1)[0]
-        pred = torch.argmax(probs).item()
+    probs = predict_reliable(model, transform, image, device="cpu")
+    fake_prob = probs[1].item()
+    label, info, emoji = get_threat_zone(fake_prob)
 
-    label = "FAKE" if pred == 1 else "REAL"
-    print(f"\n🧠 Prediction: {label}")
-    print(f"Real: {probs[0]:.3f} | Fake: {probs[1]:.3f}")
+    print(f"\nPrediction Zone: {label}")
+    print(f"Details: {info}")
+    print(f"Probabilities - Real: {probs[0]:.3f} | Fake: {probs[1]:.3f}")
 
 # Run from terminal
 if __name__ == "__main__":

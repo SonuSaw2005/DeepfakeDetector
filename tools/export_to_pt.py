@@ -2,8 +2,8 @@ import torch
 from torchvision.models import efficientnet_b0, EfficientNet_B0_Weights
 from lightning_modules.detector import DeepfakeDetector
 
-ckpt_path = "/project/models/best_model-v2.ckpt"
-pt_output = "/project/models/best_model-v2.pt"
+ckpt_path = "models/best_model-v3.ckpt"
+pt_output = "models/best_model-v3.pt"
 
 # Rebuild the same backbone as during training
 weights = EfficientNet_B0_Weights.IMAGENET1K_V1

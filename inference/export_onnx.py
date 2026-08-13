@@ -8,7 +8,7 @@ model.classifier = torch.nn.Sequential(
     torch.nn.Dropout(0.4),
     torch.nn.Linear(num_features, 2)
 )
-model.load_state_dict(torch.load("models/best_model.pt", map_location=torch.device("cpu")))
+model.load_state_dict(torch.load("models/best_model-v3.pt", map_location=torch.device("cpu")))
 model.eval()
 
 dummy_input = torch.randn(1, 3, 224, 224)

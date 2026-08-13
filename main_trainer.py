@@ -15,7 +15,17 @@ with open("config.yaml") as f:
     cfg = yaml.safe_load(f)
 
 # === Transforms ===
-transform = transforms.Compose([
+train_transform = transforms.Compose([
+    transforms.RandomHorizontalFlip(p=0.5),
+    transforms.RandomRotation(degrees=15),
+    transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.1),
+    transforms.Resize((224, 224)),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485, 0.456, 0.406],
+                         std=[0.229, 0.224, 0.225])
+])
+
+val_transform = transforms.Compose([
     transforms.Resize((224, 224)),
     transforms.ToTensor(),
     transforms.Normalize(mean=[0.485, 0.456, 0.406],
@@ -27,8 +37,8 @@ train_sources = [(p, None) for p in cfg["train_paths"]]
 val_sources = [(p, None) for p in cfg["val_paths"]]
 
 # === Datasets & Loaders ===
-train_dataset = HybridDeepfakeDataset(train_sources, transform=transform)
-val_dataset = HybridDeepfakeDataset(val_sources, transform=transform)
+train_dataset = HybridDeepfakeDataset(train_sources, transform=train_transform)
+val_dataset = HybridDeepfakeDataset(val_sources, transform=val_transform)
 
 train_loader = DataLoader(train_dataset, batch_size=cfg["batch_size"], shuffle=True, num_workers=0)
 val_loader = DataLoader(val_dataset, batch_size=cfg["batch_size"], shuffle=False, num_workers=0)
