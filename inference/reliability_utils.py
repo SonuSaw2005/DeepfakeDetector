@@ -1,122 +1,196 @@
 import os
-import cv2
 import torch
 import numpy as np
 from PIL import Image
+from torchvision import transforms
+from inference.face_detector import get_face_detector
+from inference.model_utils import load_detector_model
 
-# Initialize Haar Cascade Face Detector safely
-face_cascade = None
-try:
-    if hasattr(cv2, 'CascadeClassifier'):
-        cascade_path = os.path.join(cv2.data.haarcascades, 'haarcascade_frontalface_default.xml')
-        face_cascade = cv2.CascadeClassifier(cascade_path)
-except Exception as e:
-    print(f"[Reliability Tool] Failed to load Haar Cascade face detector: {e}")
+# === Standard Transforms (Identical to Training) ===
+# In main_trainer.py: Resize((224, 224)), ToTensor(), Normalize(...)
+STANDARD_PREPROCESS = transforms.Compose([
+    transforms.Resize((224, 224)),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485, 0.456, 0.406],
+                         std=[0.229, 0.224, 0.225])
+])
 
-def extract_face(image: Image.Image, padding: float = 0.3) -> Image.Image:
+def letterbox_image(image: Image.Image, target_size=(224, 224), fill_color=(128, 128, 128)) -> Image.Image:
     """
-    Detects the largest face in a PIL image and crops it with optional padding.
-    Falls back to returning None if no face is detected or detector is unavailable.
+    Optional aspect-preserving resize with neutral padding.
     """
-    if face_cascade is None:
-        return None
-    try:
-        # Convert PIL to CV2 grayscale image
-        img_np = np.array(image)
-        if len(img_np.shape) == 2:
-            gray = img_np
+    iw, ih = image.size
+    tw, th = target_size
+    scale = min(tw / iw, th / ih)
+    nw, nh = max(1, int(iw * scale)), max(1, int(ih * scale))
+    image_resized = image.resize((nw, nh), Image.Resampling.BILINEAR)
+    new_image = Image.new("RGB", target_size, fill_color)
+    new_image.paste(image_resized, ((tw - nw) // 2, (th - nh) // 2))
+    return new_image
+
+LETTERBOX_PREPROCESS = transforms.Compose([
+    transforms.Lambda(lambda img: letterbox_image(img, (224, 224))),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485, 0.456, 0.406],
+                         std=[0.229, 0.224, 0.225])
+])
+
+def check_image_quality(image: Image.Image):
+    """
+    Validates input image quality.
+    Returns (is_valid: bool, reason: str)
+    """
+    w, h = image.size
+    if w < 48 or h < 48:
+        return False, f"Input resolution too small ({w}x{h}). Minimum supported size is 48x48."
+    arr = np.array(image)
+    if arr.std() < 3.0:
+        return False, "Input image has near-zero contrast or is completely blank/solid."
+    return True, "OK"
+
+def categorize_probability(fake_prob: float, threshold: float = 0.50, inconclusive_margin: float = 0.08):
+    """
+    Maps probability to a 5-tier confidence classification with an explicit Inconclusive state.
+    Returns a dict with classification metadata.
+    """
+    lower_bound = max(0.0, threshold - inconclusive_margin)
+    upper_bound = min(1.0, threshold + inconclusive_margin)
+
+    real_prob = 1.0 - fake_prob
+
+    if lower_bound <= fake_prob <= upper_bound:
+        verdict = "Inconclusive"
+        confidence = "Low"
+        emoji = "🟡"
+        details = (f"Borderline score ({fake_prob*100:.2f}% Fake). "
+                   f"Result falls in the uncertain range [{lower_bound*100:.0f}% - {upper_bound*100:.0f}%].")
+    elif fake_prob > upper_bound:
+        if fake_prob >= 0.75:
+            verdict = "Deepfake"
+            confidence = "High"
+            emoji = "🔴"
+            details = f"Strong evidence of manipulation ({fake_prob*100:.2f}% Fake)."
         else:
-            gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
-            
-        faces = face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(30, 30))
-        if len(faces) == 0:
-            return None
-            
-        # Select largest face by area
-        largest_face = max(faces, key=lambda f: f[2] * f[3])
-        x, y, w, h = largest_face
-        
-        # Calculate padding
-        img_h, img_w = img_np.shape[:2]
-        pad_w = int(w * padding)
-        pad_h = int(h * padding)
-        
-        # Crop coordinates with boundaries check
-        x1 = max(0, x - pad_w)
-        y1 = max(0, y - pad_h)
-        x2 = min(img_w, x + w + pad_w)
-        y2 = min(img_h, y + h + pad_h)
-        
-        cropped_np = img_np[y1:y2, x1:x2]
-        return Image.fromarray(cropped_np)
-    except Exception as e:
-        # Gracefully handle any issues with OpenCV or format mismatch
-        print(f"[Reliability Tool] Face detection skipped: {e}")
-        return None
-
-def get_threat_zone(fake_prob: float):
-    """
-    Maps fake probability to threat score zones as defined in ARCHITECTURE.md Section 12.
-    Returns (label_text, details_text, emoji_char)
-    """
-    if fake_prob < 0.30:
-        return "Real (Safe)", f"{(1 - fake_prob)*100:.2f}% (Safe - Low Risk)", "🟢"
-    elif fake_prob < 0.50:
-        return "Likely Real (Caution)", f"{(1 - fake_prob)*100:.2f}% (Caution - Low-Moderate Risk)", "🟡"
-    elif fake_prob < 0.70:
-        return "Suspicious (Warning)", f"{fake_prob*100:.2f}% (Warning - Moderate Risk)", "🟠"
-    elif fake_prob < 0.90:
-        return "Likely Deepfake (Danger)", f"{fake_prob*100:.2f}% (Danger - High Risk)", "🔴"
+            verdict = "Likely Deepfake"
+            confidence = "Medium"
+            emoji = "🟠"
+            details = f"Moderate indicators of manipulation ({fake_prob*100:.2f}% Fake)."
     else:
-        return "Deepfake (Critical)", f"{fake_prob*100:.2f}% (Critical Risk - Manipulation Confirmed)", "🔴⚠️"
-
-def predict_reliable(model, preprocess_fn, image: Image.Image, device="cpu"):
-    """
-    High-reliability prediction using:
-    - Test-Time Augmentation (Original & Horizontal Flip)
-    - Face Detection Cropping (when face is present and supported)
-    - Weighted Ensemble of Face Crop (60%) and Full Image (40%)
-    - Safe exception handling with standard prediction fallback
-    """
-    try:
-        # Define TTA prediction on a single tensor
-        def predict_tta(tensor):
-            flipped_tensor = torch.flip(tensor, dims=[3])
-            out_orig = model(tensor)
-            out_flip = model(flipped_tensor)
-            
-            probs_orig = torch.softmax(out_orig, dim=1)
-            probs_flip = torch.softmax(out_flip, dim=1)
-            return (probs_orig + probs_flip) / 2.0
-
-        # Predict full image
-        full_tensor = preprocess_fn(image).unsqueeze(0).to(device)
-        with torch.no_grad():
-            full_prob = predict_tta(full_tensor)[0]  # Shape: [2]
-            
-        # Try face extraction
-        face_img = extract_face(image)
-        if face_img is not None:
-            face_tensor = preprocess_fn(face_img).unsqueeze(0).to(device)
-            with torch.no_grad():
-                face_prob = predict_tta(face_tensor)[0]  # Shape: [2]
-            
-            # Combine probabilities
-            combined_prob = 0.6 * face_prob + 0.4 * full_prob
+        if fake_prob <= 0.25:
+            verdict = "Real"
+            confidence = "High"
+            emoji = "🟢"
+            details = f"Strong indicators of authenticity ({real_prob*100:.2f}% Real)."
         else:
-            combined_prob = full_prob
-            
-        return combined_prob.cpu()
-    except Exception as e:
-        # Ultimate fallback to ensure the application never crashes
-        print(f"[Reliability Tool] TTA/Face prediction failed: {e}. Falling back to standard inference.")
-        try:
-            tensor = preprocess_fn(image).unsqueeze(0).to(device)
-            with torch.no_grad():
-                out = model(tensor)
-                prob = torch.softmax(out, dim=1)[0]
-            return prob.cpu()
-        except Exception as fallback_err:
-            print(f"[Reliability Tool] Critical fallback failed: {fallback_err}")
-            # Return neutral prediction if all fails
-            return torch.tensor([0.5, 0.5])
+            verdict = "Likely Real"
+            confidence = "Medium"
+            emoji = "🟢"
+            details = f"Moderate indicators of authenticity ({real_prob*100:.2f}% Real)."
+
+    disclaimer = ("Model score indicates statistical classifier confidence; "
+                  "it is not absolute proof of authenticity or manipulation.")
+
+    return {
+        "verdict": verdict,
+        "confidence": confidence,
+        "emoji": emoji,
+        "details": details,
+        "disclaimer": disclaimer,
+        "real_prob": real_prob,
+        "fake_prob": fake_prob,
+        "threshold": threshold,
+        "inconclusive_bounds": (lower_bound, upper_bound)
+    }
+
+def get_threat_zone(fake_prob: float, threshold: float = 0.50, inconclusive_margin: float = 0.08):
+    """
+    Backward-compatible wrapper for get_threat_zone returning (label, info, emoji).
+    """
+    info = categorize_probability(fake_prob, threshold, inconclusive_margin)
+    label = f"{info['verdict']} ({info['confidence']} Confidence)"
+    details = f"{info['details']} — Real: {info['real_prob']*100:.1f}%, Fake: {info['fake_prob']*100:.1f}%"
+    return label, details, info['emoji']
+
+def predict_single_tensor(model, tensor: torch.Tensor, use_tta: bool = True):
+    """
+    Runs model forward pass with optional Test-Time Augmentation (TTA: original + horizontal flip).
+    Returns tensor [2] with [P(Real), P(Fake)].
+    """
+    with torch.no_grad():
+        out_orig = model(tensor)
+        probs_orig = torch.softmax(out_orig, dim=1)
+        if use_tta:
+            flipped_tensor = torch.flip(tensor, dims=[3])
+            out_flip = model(flipped_tensor)
+            probs_flip = torch.softmax(out_flip, dim=1)
+            probs = (probs_orig + probs_flip) / 2.0
+        else:
+            probs = probs_orig
+    return probs[0].cpu()
+
+def predict_reliable(model, preprocess_fn, image: Image.Image, device="cpu",
+                     mode: str = "combined", face_weight: float = 0.6):
+    """
+    Comprehensive prediction routine supporting:
+    - Input quality validation
+    - Face detection via YuNet / Haar with multi-face support
+    - Configurable modes: 'combined', 'full_image', 'face_only'
+    - TTA (Horizontal Flip)
+    - Returns: probs tensor [2], analysis_meta dict
+    """
+    meta = {
+        "faces_detected": 0,
+        "face_boxes": [],
+        "face_confidences": [],
+        "mode_used": mode,
+        "quality_ok": True,
+        "quality_message": "OK",
+        "input_resolution": f"{image.width}x{image.height}",
+        "raw_probs": None
+    }
+
+    is_ok, reason = check_image_quality(image)
+    if not is_ok:
+        meta["quality_ok"] = False
+        meta["quality_message"] = reason
+        # Return neutral uninformative probability
+        return torch.tensor([0.5, 0.5]), meta
+
+    # 1. Full image tensor & prediction
+    full_tensor = preprocess_fn(image).unsqueeze(0).to(device)
+    full_prob = predict_single_tensor(model, full_tensor, use_tta=True)
+
+    if mode == "full_image":
+        meta["raw_probs"] = full_prob.tolist()
+        return full_prob, meta
+
+    # 2. Detect faces
+    detector = get_face_detector()
+    faces = detector.detect_faces(image)
+    meta["faces_detected"] = len(faces)
+    meta["face_boxes"] = [f["box"] for f in faces]
+    meta["face_confidences"] = [f["confidence"] for f in faces]
+
+    if len(faces) == 0:
+        # Fallback to full image
+        meta["raw_probs"] = full_prob.tolist()
+        return full_prob, meta
+
+    # 3. Evaluate detected faces
+    face_probs = []
+    for face_info in faces:
+        face_img = face_info["crop"]
+        f_tensor = preprocess_fn(face_img).unsqueeze(0).to(device)
+        f_prob = predict_single_tensor(model, f_tensor, use_tta=True)
+        face_probs.append(f_prob)
+
+    avg_face_prob = torch.mean(torch.stack(face_probs), dim=0)
+
+    if mode == "face_only":
+        meta["raw_probs"] = avg_face_prob.tolist()
+        return avg_face_prob, meta
+
+    # 4. Combined ensemble
+    combined_prob = face_weight * avg_face_prob + (1.0 - face_weight) * full_prob
+    meta["raw_probs"] = combined_prob.tolist()
+    return combined_prob, meta

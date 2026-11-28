@@ -69,3 +69,9 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.temp
+# Local prediction videos
+videos_to_predict/
+
+# Python cache
+__pycache__/
+*.pyc

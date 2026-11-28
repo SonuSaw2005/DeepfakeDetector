@@ -4,9 +4,8 @@ A state-of-the-art deepfake detection system built with PyTorch and EfficientNet
 
 ## ⚙️ Created By
 
-- 👨‍💻 [T RAHUL SINGH](https://github.com/TRahulsingh)
-- 🧑‍💻 [Mallikarjun Macherla](https://github.com/Mallikarjun-Macherla)
-- 🧑‍💻 [Sainath](https://github.com/sainathch45/)
+- 👨‍💻 [sonu saw](sonusaw2005/DeepfakeDetector)
+
 
 ---
 
@@ -288,6 +287,16 @@ Evaluate a folder of real-world samples with optional noise simulation:
 # Place test images/videos in realworld_samples/ folder, then run:
 python realeval.py
 ```
+
+### Scientific Evaluation & Benchmark
+
+Run a rigorous scientific evaluation computing Accuracy, Precision, Recall, F1, ROC-AUC, FPR, FNR, confusion matrix, and multi-mode comparison:
+
+```bash
+# Evaluate validation dataset comparing full_image, face_only, and combined modes:
+python evaluate.py --dataset_dir data/validation --compare_modes
+```
+
 
 ### Export Checkpoint to PyTorch
 

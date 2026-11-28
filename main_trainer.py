@@ -33,8 +33,8 @@ val_transform = transforms.Compose([
 ])
 
 # === Dataset Paths ===
-train_sources = [(p, None) for p in cfg["train_paths"]]
-val_sources = [(p, None) for p in cfg["val_paths"]]
+train_sources = [(p, None) for p in cfg.get("train_paths", []) if p]
+val_sources = [(p, None) for p in cfg.get("val_paths", []) if p]
 
 # === Datasets & Loaders ===
 train_dataset = HybridDeepfakeDataset(train_sources, transform=train_transform)

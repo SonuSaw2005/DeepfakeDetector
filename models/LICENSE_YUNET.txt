@@ -1,0 +1,6 @@
+YuNet Face Detection Model (face_detection_yunet_2023mar.onnx)
+Origin: OpenCV Model Zoo (https://github.com/opencv/opencv_zoo)
+License: Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+Developed by: OpenCV / Shiqi Yu
+
+Used in this project for high-efficiency, lightweight, on-device face detection.

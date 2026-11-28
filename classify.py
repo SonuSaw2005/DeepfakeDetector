@@ -1,47 +1,63 @@
-import torch
-from torchvision import transforms
-from torchvision.models import efficientnet_b0, EfficientNet_B0_Weights
-from PIL import Image
 import argparse
+import os
+import sys
+import torch
+from PIL import Image
 
-# Load your trained model
-def load_model(model_path="models/best_model-v3.pt"):
-    weights = EfficientNet_B0_Weights.IMAGENET1K_V1
-    model = efficientnet_b0(weights=weights)
-    in_features = model.classifier[1].in_features
-    model.classifier = torch.nn.Sequential(
-        torch.nn.Dropout(0.4),
-        torch.nn.Linear(in_features, 2)
-    )
-    model.load_state_dict(torch.load(model_path, map_location="cpu"))
-    model.eval()
-    return model
+# Ensure UTF-8 output on Windows consoles
+if hasattr(sys.stdout, 'reconfigure'):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
 
-from inference.reliability_utils import predict_reliable, get_threat_zone
+from inference.model_utils import load_detector_model
+from inference.reliability_utils import predict_reliable, categorize_probability, STANDARD_PREPROCESS
 
-# Preprocess and classify image
-def predict_image(image_path, model):
-    transform = transforms.Compose([
-        transforms.Resize((224, 224)),
-        transforms.ToTensor(),
-        transforms.Normalize([0.485, 0.456, 0.406],
-                             [0.229, 0.224, 0.225])
-    ])
-    image = Image.open(image_path).convert("RGB")
+def predict_image(image_path, model, mode="combined", threshold=0.50):
+    if not os.path.exists(image_path):
+        print(f"Error: File not found: {image_path}")
+        return
 
-    probs = predict_reliable(model, transform, image, device="cpu")
+    try:
+        image = Image.open(image_path).convert("RGB")
+    except Exception as e:
+        print(f"Error opening image: {e}")
+        return
+
+    probs, meta = predict_reliable(model, STANDARD_PREPROCESS, image, device="cpu", mode=mode)
+
+    if not meta["quality_ok"]:
+        print("\n" + "="*55)
+        print("[!] UNABLE TO DETERMINE RELIABLY")
+        print(f"Reason: {meta['quality_message']}")
+        print(f"Input Resolution: {meta['input_resolution']}")
+        print("="*55)
+        return
+
     fake_prob = probs[1].item()
-    label, info, emoji = get_threat_zone(fake_prob)
+    info = categorize_probability(fake_prob, threshold=threshold)
 
-    print(f"\nPrediction Zone: {label}")
-    print(f"Details: {info}")
-    print(f"Probabilities - Real: {probs[0]:.3f} | Fake: {probs[1]:.3f}")
+    print("\n" + "="*55)
+    print(f"Prediction:          {info['emoji']} {info['verdict']}")
+    print(f"Confidence Level:    {info['confidence']}")
+    print(f"Real Probability:    {info['real_prob']*100:.2f}%")
+    print(f"Deepfake Probability:{info['fake_prob']*100:.2f}%")
+    print(f"Decision Threshold:  {info['threshold']:.2f}")
+    print(f"Faces Detected:      {meta['faces_detected']}")
+    print(f"Input Resolution:    {meta['input_resolution']}")
+    print(f"Inference Mode:      {meta['mode_used']}")
+    print(f"\nDetails:             {info['details']}")
+    print(f"Note:                {info['disclaimer']}")
+    print("="*55 + "\n")
 
-# Run from terminal
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="Classify image authenticity using EfficientNet-B0")
     parser.add_argument("image_path", help="Path to image file (.jpg/.png)")
+    parser.add_argument("--mode", choices=["combined", "full_image", "face_only"], default="combined",
+                        help="Inference mode: combined, full_image, or face_only")
+    parser.add_argument("--threshold", type=float, default=0.50, help="Classification decision threshold (default: 0.50)")
     args = parser.parse_args()
 
-    model = load_model()
-    predict_image(args.image_path, model)
+    model = load_detector_model()
+    predict_image(args.image_path, model, mode=args.mode, threshold=args.threshold)

@@ -1,19 +1,23 @@
-lr: 0.0001
-batch_size: 4
-num_epochs: 1
+# Deepfake Detector Training Configuration
 
+# === Training Hyperparameters ===
+lr: 0.0001
+batch_size: 16            # Recommended: 16-32 for GPU, 4-8 for CPU
+num_epochs: 10            # Recommended: 10-20 epochs for proper convergence (previously 1 epoch)
+
+# === Dataset Paths ===
+# Each path must contain 'real/' and 'fake/' subdirectories
 train_paths:
-  - C:/Datasets/1000_videos/train #train set path
-  - 
+  - data/train
 
 val_paths:
-  - C:/Datasets/1000_videos/validation # validation set path
-  - 
+  - data/validation
 
-early_stopping_patience: 3  # Stop training if val_loss doesn’t improve after 3 epochs
-scheduler_factor: 0.5        # LR drops by half if stuck
-scheduler_patience: 2        # Wait 2 epochs before adjusting LR
-monitor_metric: val_loss     # Metric to monitor for callbacks
+# === Optimization & Callbacks ===
+early_stopping_patience: 3  # Stop training if val_loss doesn't improve after 3 epochs
+scheduler_factor: 0.5       # Learning rate decay factor
+scheduler_patience: 2       # Epochs to wait before reducing LR
+monitor_metric: val_loss    # Metric to monitor for best checkpoint
 
-log_every_n_steps: 1         # Show updates each batch
-save_top_k: 1                # Only keep the best model
+log_every_n_steps: 10       # TensorBoard update frequency
+save_top_k: 1               # Keep only the best model checkpoint

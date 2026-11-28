@@ -1,10 +1,8 @@
 torch
 torchvision
-pytorch-lightning
 gradio
-opencv-python
-PyYAML
+opencv-python-headless
 Pillow
 numpy
 scikit-learn
-tensorboard
+PyYAML
