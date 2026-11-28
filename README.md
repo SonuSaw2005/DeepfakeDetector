@@ -12,11 +12,15 @@ A state-of-the-art deepfake detection system built with PyTorch and EfficientNet
 ## 🌟 Features
 
 - **Deep Learning Model**: EfficientNet-B0 architecture fine-tuned for deepfake detection
-- **Multi-format Support**: Analyze both images (.jpg, .jpeg, .png) and videos (.mp4, .mov)
-- **Web Interface**: Interactive Gradio-based web application for easy testing
-- **Real-time Analysis**: Process first frame of videos for quick deepfake detection
-- **Training Pipeline**: Complete PyTorch Lightning training infrastructure
-- **Model Export**: Support for PyTorch (.pt) and ONNX format exports
+- **Deep-Learning Face Detection**: High-speed OpenCV YuNet ONNX face localization with bounding box overlays
+- **Multi-Mode Inference**: Choose between Full-Image, Face-Only, or Combined dual-path inference
+- **Calibrated Decision & Inconclusive Zone**: 5-tier confidence classification with an explicit inconclusive margin to prevent borderline false positives
+- **Multi-format Support**: Analyze both images (.jpg, .jpeg, .png) and videos (.mp4, .mov, .avi)
+- **Modern Web Interfaces**:
+  - **Streamlit** (`streamlit_app.py`): Full-featured dashboard optimized for Streamlit Community Cloud deployment
+  - **Gradio** (`app.py` / `web-app.py`): Interactive UI compatible with Hugging Face Spaces and local evaluation
+- **Video Temporal Aggregation**: Multi-frame sampling (4–32 frames) with robust median/mean probability aggregation, anomaly variance tracking, and sampled frame timeline
+- **Live Benchmarks & Architectural Documentation**: Embedded interactive validation metrics and pipeline diagram tabs
 
 ## 📐 System Architecture
 
@@ -47,18 +51,31 @@ For detailed system architecture diagrams, data flow, and component interactions
 
 ### Usage
 
-#### 🖥️ Web Application
+#### 🌐 Streamlit Dashboard (Recommended)
 
-Launch the interactive web interface:
+Launch the modern multi-tab Streamlit application:
 
 ```bash
-python web-app.py
+streamlit run streamlit_app.py
 ```
 
-The web app will open in your browser where you can:
-- Drag and drop images or videos
-- View real-time predictions with confidence scores
-- See preview of analyzed content
+The Streamlit app will automatically open in your browser (`http://localhost:8501`) featuring:
+- **🖼️ Image Analysis**: Drag & drop image upload, face detection preview with bounding boxes, real/fake probability gauges, calibrated decision thresholds, and reliability metadata.
+- **🎥 Video Analysis**: Multi-frame sampling (4–32 frames), median/mean probability aggregation, anomaly variance tracking, verdict confidence, and sampled frame preview timeline.
+- **📊 Benchmark & Metrics**: Confusion matrix, ROC-AUC, FPR, FNR, and threshold calibration tables.
+- **📐 Architecture & Methodology**: Pipeline flow diagrams, dual-path inference math, and system design specifications.
+
+#### 🖥️ Gradio Web Application
+
+Launch the alternative Gradio interface:
+
+```bash
+# HF Spaces & local Gradio deployment
+python app.py
+
+# Or the legacy web app:
+python web-app.py
+```
 
 #### 🔍 Command Line Classification
 
@@ -68,7 +85,7 @@ Classify individual images:
 python classify.py path/to/your/image.jpg
 ```
 
-#### 🎥 Video Analysis
+#### 🎥 Video Analysis via CLI
 
 Process videos from a folder:
 
@@ -76,6 +93,38 @@ Process videos from a folder:
 # Place videos in 'videos_to_predict' folder, then run:
 python inference/video_inference.py
 ```
+
+---
+
+## ☁️ Deployment to Streamlit Community Cloud (Free Tier)
+
+This repository is optimized for deployment on [Streamlit Community Cloud](https://streamlit.io/cloud):
+
+### 1. Push Repository to GitHub
+Ensure all code, model checkpoints, and configuration are committed and pushed:
+```bash
+git add streamlit_app.py .streamlit/config.toml requirements.txt packages.txt README.md
+git commit -m "Add Streamlit Cloud deployment support"
+git push origin main
+```
+
+### 2. Connect to Streamlit Community Cloud
+1. Sign in to [share.streamlit.io](https://share.streamlit.io/) with your GitHub account.
+2. Click **New app**.
+3. Configure the deployment settings:
+   - **Repository**: `SonuSaw2005/DeepfakeDetector` (or your repository URL)
+   - **Branch**: `main`
+   - **Main file path**: `streamlit_app.py`
+   - **App URL**: Choose a custom subdomain (e.g. `deepfake-detector-ai.streamlit.app`)
+4. Click **Deploy!**
+
+### 3. Cloud Configuration & Resource Notes
+- **System Dependencies**: Streamlit Cloud automatically detects and installs packages listed in `packages.txt` (`ffmpeg`, `libsm6`, `libxext6`) via Debian `apt-get` for OpenCV and video codec support.
+- **Python Dependencies**: Installed automatically from `requirements.txt`.
+- **CPU & Memory Budget**: Streamlit Cloud's free tier provides 1 CPU core and ~1 GB RAM:
+  - `@st.cache_resource` ensures the PyTorch model and YuNet ONNX face detector are loaded into memory exactly once.
+  - Video analysis uses indexed frame seeking (`cap.set(cv2.CAP_PROP_POS_FRAMES)`) and downscaling to avoid memory spikes.
+  - Recommended upload limit: images up to 15 MB, videos up to 100 MB.
 
 ## 📂 Supported Datasets
 
@@ -224,16 +273,33 @@ tensorboard --logdir lightning_logs
 ## 📁 Project Structure
 
 ```
-├── web-app.py                    # Main web application
-├── main_trainer.py               # Primary training script
-├── classify.py                   # Image classification utility
-├── realeval.py                   # Real-world evaluation script
-├── config.yaml                   # Training configuration
+├── streamlit_app.py              # Modern Streamlit UI (Streamlit Cloud entry point)
+├── app.py                        # Gradio deployment app (Hugging Face Spaces)
+├── web-app.py                    # Original Gradio interface
+├── packages.txt                  # Debian system dependencies (ffmpeg, libsm6, libxext6)
 ├── requirements.txt              # Python dependencies
+├── .streamlit/
+│   └── config.toml               # Streamlit theme and performance configuration
+├── main_trainer.py               # Primary training script (PyTorch Lightning)
+├── classify.py                   # CLI image classification utility
+├── evaluate.py                   # Scientific benchmark & metric evaluation
+├── realeval.py                   # Real-world evaluation & noise stress-testing
+├── config.yaml                   # Model and dataset configuration
 ├── README.md                     # Project documentation
 ├── ARCHITECTURE.md               # System architecture & design
 ├── LICENSE                       # MIT License
 ├── .gitignore                    # Git ignore rules
+├── models/
+│   ├── best_model-v3.pt          # EfficientNet-B0 trained checkpoint (Dropout 0.4 + Linear 2)
+│   └── face_detection_yunet.onnx # OpenCV YuNet deep-learning face detector
+├── inference/
+│   ├── model_utils.py            # Model architecture builder and checkpoint loader
+│   ├── face_detector.py          # YuNet ONNX face detector with Haar fallback
+│   ├── reliability_utils.py      # Dual-path TTA inference, threshold calibration, and margin
+│   ├── video_utils.py            # Multi-frame video extraction & temporal aggregation
+│   ├── video_inference.py        # Video inference CLI batch runner
+│   └── export_onnx.py            # ONNX export utility
+├── realworld_samples/            # Verified sample genuine & manipulated media
 ├── data/                         # Dataset storage (not tracked by git)
 │   ├── train/                    # Training data
 │   └── validation/               # Validation data
@@ -241,16 +307,11 @@ tensorboard --logdir lightning_logs
 │   └── hybrid_loader.py          # Custom dataset loader
 ├── lightning_modules/
 │   └── detector.py               # PyTorch Lightning module
-├── models/
-│   └── best_model-v3.pt          # Trained model weights
-├── tools/                        # Dataset preparation utilities
-│   ├── export_to_pt.py           # .ckpt → .pt model converter
-│   ├── split_dataset.py          # Video frame extractor
-│   ├── split_train_val.py        # 80/20 train/val splitter
-│   └── split_video_dataset.py    # Video-aware dataset splitter
-└── inference/
-    ├── export_onnx.py            # ONNX export
-    └── video_inference.py        # Multi-frame video inference
+└── tools/                        # Dataset preparation utilities
+    ├── export_to_pt.py           # .ckpt → .pt model converter
+    ├── split_dataset.py          # Video frame extractor
+    ├── split_train_val.py        # 80/20 train/val splitter
+    └── split_video_dataset.py    # Video-aware dataset splitter
 ```
 
 ## 🛠️ Model Architecture

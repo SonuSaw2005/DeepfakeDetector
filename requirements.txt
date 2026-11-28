@@ -1,5 +1,6 @@
 torch
 torchvision
+streamlit
 gradio
 opencv-python-headless
 Pillow
